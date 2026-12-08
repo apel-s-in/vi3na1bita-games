@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-08 19:43:32 UTC
+Сгенерировано: 2026-12-08 20:15:36 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1914,7 +1914,7 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
-const DIAGNOSTICS_REV = '20261208-diagnostics-8';
+const DIAGNOSTICS_REV = '20261208-diagnostics-9';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
     action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
@@ -2030,6 +2030,10 @@ export class NetworkBridge {
         lastError = error;
         const message = String(error?.message || '');
         const localBackoff = message === 'social_server_backoff_active';
+        // Surface throttling to the caller. Do not replay mutations or stack
+        // five retries underneath the game's own polling/ready loops.
+        const readOnly = new Set(['signal_poll', 'ranked_match_status', 'rtc_config_get', 'profile_get', 'lan_code_resolve', 'nearby_game_resolve']);
+        if (localBackoff || error?.status === 429 || !readOnly.has(action) || this.closed) break;
         const transient = localBackoff || error?.status === 429 || /timeout|network|unreachable|resource_exhausted|too many requests/i.test(message);
         if (!transient || attempt >= backoffDelays.length) break;
         const delay = localBackoff || error?.status === 429 ? backoffDelays[attempt] : Math.min(4000, 800 * (attempt + 1));
@@ -2616,6 +2620,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 
