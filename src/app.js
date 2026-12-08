@@ -494,6 +494,11 @@
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
       const gameId = gameIframe?.dataset?.gameId || state.activeGameId || '';
+      if (d.type === 'GC_DIAGNOSTIC') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        send('GC_DIAGNOSTIC', d.payload || {});
+        return;
+      }
       if (d.type === 'GC_SIGNALING_REQUEST') {
         send('GC_SIGNALING_REQUEST', { ...(d.payload || {}), capabilityToken: getGameCapability(gameId) });
         return;
