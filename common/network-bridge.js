@@ -321,8 +321,14 @@ export class NetworkBridge {
         clearTimeout(this.disconnectTimer);
         this.disconnectTimer = 0;
         this.iceRestartAttempts = 0;
-        this.connected = true;
-        this._refreshSelectedCandidatePair().finally(() => this._emitStatus('online', true));
+        // A connected ICE/DTLS transport is not yet an open game channel.
+        this.connected = this.dataChannel?.readyState === 'open';
+        this._refreshSelectedCandidatePair().finally(() => {
+          if (this.closed || this.peer?.connectionState !== 'connected') return;
+          const channelOpen = this.dataChannel?.readyState === 'open';
+          this.connected = channelOpen;
+          this._emitStatus(channelOpen ? 'online' : 'transport connected', channelOpen);
+        });
         return;
       }
       if (st === 'disconnected') {
@@ -371,13 +377,19 @@ export class NetworkBridge {
   }
   _bindDataChannel(channel) {
     this.dataChannel = channel;
-    this.dataChannel.onopen = () => {
+    let opened = false;
+    const handleOpen = () => {
+      if (this.closed || this.dataChannel !== channel || channel.readyState !== 'open' || opened) return;
+      opened = true;
       this.connected = true;
       this._startHeartbeat();
       this.heartbeat().catch(() => null);
       this._emitStatus('online', true);
       this.onConnect({ roomId: this.roomId, role: this.role });
     };
+    this.dataChannel.onopen = handleOpen;
+    // A remotely supplied channel may already be open when it is bound.
+    if (channel.readyState === 'open') queueMicrotask(handleOpen);
     this.dataChannel.onclose = () => {
       this.connected = false;
       if (!this.closed) {
@@ -518,6 +530,11 @@ export class NetworkBridge {
         }
       } finally {
         busy = false;
+        // close() may have run while signal_poll / signal_ack was in flight.
+        if (this.closed || !this.roomId || !this.peerId) {
+          this.pollTimer = 0;
+          return;
+        }
         const normalDelay = this.connected ? 15000 : intervalMs;
         const backoff = Math.min(15000, normalDelay + fails * 800);
         this.pollTimer = setTimeout(tick, fails ? backoff : normalDelay);
@@ -657,3 +674,4 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
