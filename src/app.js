@@ -418,6 +418,11 @@
         if (gameIframe) postToGameFrame(gameIframe, 'GC_SNAPSHOT', d.payload);
         return;
       }
+      if (d.type === 'GC_SAVE_RESPONSE') {
+        const frame = document.querySelector('.bt-game-frame');
+        if (frame) postToGameFrame(frame, 'GC_SAVE_RESPONSE', d.payload || {});
+        return;
+      }
       if (d.type === 'GC_SIGNALING_RESPONSE') {
         const gameIframe = document.querySelector('.bt-game-frame');
         if (gameIframe) {
@@ -518,7 +523,7 @@
         return;
       }
       if (d.type === 'GC_SAVE_DATA') {
-        send('GC_SAVE_DATA', { ...(d.payload || {}), capabilityToken: getGameCapability(gameId) });
+        send('GC_SAVE_DATA', { ...(d.payload || {}), capabilityToken: getGameCapability(gameId) || String(d.capabilityToken || '') });
         return;
       }
       if (d.type === 'GC_AUTH_LOGIN') {
