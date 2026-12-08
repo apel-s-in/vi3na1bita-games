@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-08 19:22:45 UTC
+Сгенерировано: 2026-12-08 19:40:15 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1358,6 +1358,11 @@ Important:
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
       const gameId = gameIframe?.dataset?.gameId || state.activeGameId || '';
+      if (d.type === 'GC_DIAGNOSTIC') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        send('GC_DIAGNOSTIC', d.payload || {});
+        return;
+      }
       if (d.type === 'GC_SIGNALING_REQUEST') {
         send('GC_SIGNALING_REQUEST', { ...(d.payload || {}), capabilityToken: getGameCapability(gameId) });
         return;
@@ -1909,6 +1914,25 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
+const DIAGNOSTICS_REV = '20261208-diagnostics-8';
+const diagnostic = (stage, fields = {}) => {
+  const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
+    action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
+    outcome: ['ok', 'error', 'timeout', 'start'].includes(fields.outcome) ? fields.outcome : '',
+    code: ['data_clone_error', 'post_message_failed', 'rpc_rejected', 'rpc_timeout', 'bridge_missing'].includes(fields.code) ? fields.code : '',
+    status: Number.isFinite(fields.status) ? Math.max(0, Math.min(599, fields.status)) : 0,
+    durationMs: Number.isFinite(fields.durationMs) ? Math.max(0, Math.min(3600000, Math.round(fields.durationMs))) : 0,
+    online: fields.online === true,
+    label: ["waiting", "connecting", "transport connected", "online", "closed", "reconnecting", "ice failed", "send offer", "offer sent", "offer received", "send answer", "answer sent", "answer received", "send ice", "ice sent", "ice received", "ice retry", "signal retry", "signal wait", "signaling degraded", "presence degraded", "lan waiting", "lan connecting", "ice gathering slow"].includes(fields.label) ? fields.label : 'other',
+    role: ['host', 'guest'].includes(fields.role) ? fields.role : '',
+    channelState: ['connecting', 'open', 'closing', 'closed'].includes(fields.channelState) ? fields.channelState : '',
+    peerState: ['new', 'connecting', 'connected', 'disconnected', 'failed', 'closed'].includes(fields.peerState) ? fields.peerState : '' };
+  try {
+    window.parent.postMessage({ kind: 'vitrina:game', bridgeId: safe(window.__GC_BRIDGE_ID),
+      type: 'GC_DIAGNOSTIC', payload }, '*');
+  } catch {} // diagnostics must not affect gameplay
+};
+
 window.addEventListener('message', event => {
   if (window.parent !== window && event.source !== window.parent) return;
   const data = event.data || {};
@@ -1919,6 +1943,7 @@ window.addEventListener('message', event => {
   if (!pending) return;
   rpcPending.delete(requestId);
   clearTimeout(pending.timer);
+  diagnostic('rpc_result', { action: pending.action, outcome: payload.ok ? 'ok' : 'error', code: payload.ok ? '' : 'rpc_rejected', status: Number(payload.status || (payload.ok ? 200 : 500)), durationMs: Date.now() - pending.startedAt });
   if (!payload.ok) {
     const error = new Error(payload.error || 'game_rpc_failed');
     error.status = Number(payload.status || 500);
@@ -1930,16 +1955,25 @@ window.addEventListener('message', event => {
 const requestHost = (action, data = {}) => {
   const bridgeId = safe(window.__GC_BRIDGE_ID);
   if (!bridgeId || window.parent === window) {
+    diagnostic('rpc_send', { action, outcome: 'error', code: 'bridge_missing' });
     return Promise.reject(new Error('game_parent_bridge_required'));
   }
   const requestId = makeId('rpc');
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       rpcPending.delete(requestId);
+      diagnostic('rpc_result', { action, outcome: 'timeout', code: 'rpc_timeout', durationMs: 45000 });
       reject(new Error('game_rpc_timeout'));
     }, 45000);
-    rpcPending.set(requestId, { resolve, reject, timer });
+    rpcPending.set(requestId, { resolve, reject, timer, action, startedAt: Date.now() });
+    try {
     window.parent.postMessage({ kind: 'vitrina:game', bridgeId, capabilityToken: safe(window.__GC_CAPABILITY_TOKEN), type: 'GC_SIGNALING_REQUEST', payload: { requestId, action, data, capabilityToken: safe(window.__GC_CAPABILITY_TOKEN) } }, '*');
+    } catch (error) {
+      clearTimeout(timer);
+      rpcPending.delete(requestId);
+      diagnostic('rpc_send', { action, outcome: 'error', code: error?.name === 'DataCloneError' ? 'data_clone_error' : 'post_message_failed' });
+      reject(error);
+    }
   });
 };
 const getIceServers = () => {
@@ -2006,6 +2040,7 @@ export class NetworkBridge {
     throw lastError || new Error('game_rpc_failed');
   }
   _emitStatus(label, online = false, extra = {}) {
+    diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState });
     this.onStatus({ label, online, ice: this.iceDiagnostics, ...extra });
   }
   _markIceCandidate(candidate) {
@@ -2305,6 +2340,18 @@ export class NetworkBridge {
     };
   }
   async _sendSignal(type, data) {
+    // WebRTC platform objects are not portable through structured clone.
+    // Keep the signaling wire shape, but send only plain JSON-compatible data.
+    if (type === 'offer' || type === 'answer') {
+      const description = data?.sdp && typeof data.sdp === 'object' ? data.sdp : data;
+      if (!['offer', 'answer'].includes(description?.type) || typeof description?.sdp !== 'string') {
+        throw new Error('invalid_signal_description');
+      }
+      data = { sdp: { type: description.type, sdp: description.sdp } };
+    } else if (type === 'ice') {
+      data = { candidate: String(data?.candidate || ''), sdpMid: data?.sdpMid ?? null,
+        sdpMLineIndex: data?.sdpMLineIndex ?? null, usernameFragment: data?.usernameFragment ?? null };
+    }
     this._emitStatus(`send ${type}`, false, { signalType: type });
     const res = await this._req('signal_send', { roomId: this.roomId, roomSecret: this.roomSecret, fromPeerId: this.peerId, toPeerId: this.remotePeerId, type, payload: { type, data } });
     this._emitStatus(`${type} sent`, false, { signalType: type });
@@ -2569,5 +2616,6 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
