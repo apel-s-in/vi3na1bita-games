@@ -371,6 +371,8 @@
           <div class="bt-game-arrow">›</div>
         </button>
 
+        <button class="bt-game-card" type="button" data-recover-game style="border:1px solid #ff526d;color:#ffd2dc">↻ Завершить / сбросить «Войну Сердец»</button>
+        <p style="font-size:12px;color:#bbb">Откроет восстановление морского боя. Другие данные приложения не очищаются. Возврат ставки проверяет сервер.</p>
         <div class="bt-game-card bt-game-card-soon" aria-disabled="true">
           <div class="bt-game-icon">🏆</div>
           <div class="bt-game-info">
@@ -385,6 +387,13 @@
     `;
     panel.querySelector('[data-panel-close]')?.addEventListener('click', closePanel);
     panel.querySelector('[data-game="war_hearts"]')?.addEventListener('click', () => openGame('war_hearts'));
+    panel.querySelector('[data-recover-game]')?.addEventListener('click', () => {
+      state.recoveryRequested = true;
+      openGame('war_hearts');
+      const frame = document.querySelector('.bt-game-frame');
+      if (frame) postToGameFrame(frame, 'GC_OPEN_RECOVERY', {});
+    });
+
     showToast('Арена Турниров');
     send('GC_DOOR_CLICKED', { door: 'arena', at: Date.now() });
   };
@@ -539,6 +548,10 @@
             postToGameFrame(gameIframe, 'GC_RESTORE_GAME', { gameId: state.activeGameId, at: Date.now() });
           }
           if (state.snapshot) postToGameFrame(gameIframe, 'GC_SNAPSHOT', state.snapshot);
+          if (state.recoveryRequested) {
+            state.recoveryRequested = false;
+            postToGameFrame(gameIframe, 'GC_OPEN_RECOVERY', {});
+          }
         }
       }
     });
