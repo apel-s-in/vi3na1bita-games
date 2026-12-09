@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-09 22:38:15 UTC
+Сгенерировано: 2026-12-09 23:33:54 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1916,6 +1916,7 @@ export default {
 
 //=================================================
 // FILE: /common/network-bridge.js
+const networkSafeCodes = new Set(["ranked_rps_commit_conflict", "ranked_rps_round_mismatch", "ranked_escrow_not_funded", "ranked_rps_match_not_pending", "ranked_rps_reveal_not_ready", "ranked_rps_reveal_mismatch", "ranked_rps_reveal_conflict", "ranked_rps_round_limit", "ranked_stake_match_not_pending", "wallet_insufficient_shards", "wallet_payout_lock_missing", "wallet_payout_balance_invalid", "wallet_stake_after_finalization", "wallet_settlement_direction_conflict", "ranked_preparation_expired", "room_preparation_expired", "room_closed", "room_not_found", "ranked_match_not_found", "ranked_match_economy_conflict", "ranked_settlement_conflict", "social_server_backoff_active", "game_rpc_backpressure", "game_rpc_expired", "server_settlement_pending", "ranked_rps_choice_unavailable", "game_recovery_in_progress"]);
 /**
  * common/network-bridge.js
  * Общий WebRTC DataChannel + Yandex Cloud Function signaling bridge.
@@ -1932,12 +1933,12 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
-const DIAGNOSTICS_REV = '20261208-diagnostics-9';
+const DIAGNOSTICS_REV = '20261210-room-lifecycle-12';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
     action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
     outcome: ['ok', 'error', 'timeout', 'start'].includes(fields.outcome) ? fields.outcome : '',
-    code: ['data_clone_error', 'post_message_failed', 'rpc_rejected', 'rpc_timeout', 'bridge_missing'].includes(fields.code) ? fields.code : '',
+    code: networkSafeCodes.has(fields.code) ? fields.code : ['data_clone_error', 'post_message_failed', 'rpc_rejected', 'rpc_timeout', 'bridge_missing'].includes(fields.code) ? fields.code : '',
     status: Number.isFinite(fields.status) ? Math.max(0, Math.min(599, fields.status)) : 0,
     durationMs: Number.isFinite(fields.durationMs) ? Math.max(0, Math.min(3600000, Math.round(fields.durationMs))) : 0,
     online: fields.online === true,
@@ -1954,17 +1955,18 @@ const diagnostic = (stage, fields = {}) => {
 window.addEventListener('message', event => {
   if (window.parent !== window && event.source !== window.parent) return;
   const data = event.data || {};
-  if (data.kind !== 'vitrina:game-host' || data.type !== 'GC_SIGNALING_RESPONSE') return;
+  if (data.kind !== 'vitrina:game-host' || data.type !== 'GC_SIGNALING_RESPONSE' || data.bridgeId !== safe(window.__GC_BRIDGE_ID)) return;
   const payload = data.payload || {};
   const requestId = safe(payload.requestId);
   const pending = rpcPending.get(requestId);
   if (!pending) return;
   rpcPending.delete(requestId);
   clearTimeout(pending.timer);
-  diagnostic('rpc_result', { action: pending.action, outcome: payload.ok ? 'ok' : 'error', code: payload.ok ? '' : 'rpc_rejected', status: Number(payload.status || (payload.ok ? 200 : 500)), durationMs: Date.now() - pending.startedAt });
+  diagnostic('rpc_result', { action: pending.action, outcome: payload.ok ? 'ok' : 'error', code: payload.ok ? '' : (networkSafeCodes.has(payload.error) ? payload.error : 'rpc_rejected'), status: Number(payload.status || (payload.ok ? 200 : 500)), durationMs: Date.now() - pending.startedAt });
   if (!payload.ok) {
     const error = new Error(payload.error || 'game_rpc_failed');
     error.status = Number(payload.status || 500);
+    error.retryAt = Number(payload.retryAt) || 0;
     pending.reject(error);
     return;
   }
@@ -2019,6 +2021,8 @@ export class NetworkBridge {
     this.peer = null;
     this.dataChannel = null;
     this.pollTimer = 0;
+    this.pollGeneration = 0;
+    this.pollRetryAt = 0;
     this.heartbeatTimer = 0;
     this.pendingIce = [];
     this.processedSignalSeqs = new Set();
@@ -2039,6 +2043,7 @@ export class NetworkBridge {
     this.onIceDiagnostics = () => {};
   }
   async _req(action, data = {}) {
+    if (this.recovering && !['ranked_match_status','ranked_match_abort','room_close'].includes(action)) throw new Error('game_recovery_in_progress');
     let lastError = null;
     const backoffDelays = [2000, 4000, 8000, 16000];
     for (let attempt = 0; attempt <= backoffDelays.length; attempt++) {
@@ -2062,6 +2067,7 @@ export class NetworkBridge {
     throw lastError || new Error('game_rpc_failed');
   }
   _emitStatus(label, online = false, extra = {}) {
+    if (!this.closed && this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') online = true;
     diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState });
     this.onStatus({ label, online, ice: this.iceDiagnostics, ...extra });
   }
@@ -2284,6 +2290,7 @@ export class NetworkBridge {
         return;
       }
       if (st === 'disconnected') {
+        this._startPolling(3000);
         this._emitStatus('reconnecting', false, { transient: true });
         clearTimeout(this.disconnectTimer);
         this.disconnectTimer = setTimeout(() => {
@@ -2295,6 +2302,7 @@ export class NetworkBridge {
         return;
       }
       if (st === 'failed') {
+        this._startPolling(3000);
         this.connected = false;
         this._emitStatus('ice failed', false);
         if (this.role === 'guest' && this.iceRestartAttempts < 1) {
@@ -2331,9 +2339,11 @@ export class NetworkBridge {
     this.dataChannel = channel;
     let opened = false;
     const handleOpen = () => {
-      if (this.closed || this.dataChannel !== channel || channel.readyState !== 'open' || opened) return;
+      if (this.closed || this.recovering || this.dataChannel !== channel || channel.readyState !== 'open' || opened) return;
       opened = true;
       this.connected = true;
+      this.stopPolling();
+      diagnostic('signal_policy', { outcome: 'ok', role: this.role, channelState: 'open', online: true });
       this._startHeartbeat();
       this.heartbeat().catch(() => null);
       this._emitStatus('online', true);
@@ -2343,12 +2353,15 @@ export class NetworkBridge {
     // A remotely supplied channel may already be open when it is bound.
     if (channel.readyState === 'open') queueMicrotask(handleOpen);
     this.dataChannel.onclose = () => {
+      if (this.dataChannel !== channel) return;
       this.connected = false;
       if (!this.closed) {
+        this._startPolling(3000);
         this.onDisconnect({ state: 'datachannel_closed' });
       }
     };
     this.dataChannel.onmessage = event => {
+      if (this.closed || this.recovering || this.dataChannel !== channel) return;
       if (typeof event.data !== 'string' || event.data.length > MAX_DATA_MESSAGE_BYTES) {
         this._emitStatus('data rejected', false, { error: 'data_message_too_large' });
         return;
@@ -2384,6 +2397,7 @@ export class NetworkBridge {
       throw new Error('peer_unavailable');
     }
     const iceServers = await this._loadRtcConfig();
+    this._startPolling(3000);
     this.peer.setConfiguration({ ...this.peer.getConfiguration(), iceServers, iceTransportPolicy: 'all' });
     return this._makeAndSendOffer('ice-restart', { iceRestart: true });
   }
@@ -2448,15 +2462,23 @@ export class NetworkBridge {
       await this.peer.addIceCandidate(new RTCIceCandidate(data)).catch(() => {});
     }
   }
-  _startPolling(intervalMs = 800) {
+  _startPolling(intervalMs = 3000) {
     this.stopPolling();
+    const generation = this.pollGeneration;
+    const startedAt = Date.now();
+    intervalMs = Math.max(2500, intervalMs);
+    diagnostic('signal_policy', { outcome: 'start', role: this.role });
     let busy = false;
     let fails = 0;
     const tick = async () => {
+      if (generation !== this.pollGeneration || this.recovering) return;
       if (this.closed || !this.roomId || !this.peerId) {
         this.pollTimer = 0;
         return;
       }
+      if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') { this.stopPolling(); return; }
+      if (Date.now() - startedAt > 300000) { this.stopPolling(); this._emitStatus('signaling degraded', false, { error: 'room_preparation_expired' }); return; }
+      if (Date.now() < this.pollRetryAt) { this.pollTimer = setTimeout(tick, this.pollRetryAt - Date.now()); return; }
       if (document.hidden) {
         this.pollTimer = setTimeout(tick, Math.max(1600, intervalMs * 2));
         return;
@@ -2469,6 +2491,7 @@ export class NetworkBridge {
       try {
         const res = await this._req('signal_poll', { roomId: this.roomId, roomSecret: this.roomSecret, peerId: this.peerId });
         fails = 0;
+        if (generation !== this.pollGeneration || this.closed) return;
         const ackSeqs = [];
         for (const msg of res.messages || []) {
           const seq = safe(msg?.seq);
@@ -2486,7 +2509,9 @@ export class NetworkBridge {
         }
       } catch (err) {
         fails++;
-        this._emitStatus(fails > 2 ? 'signal retry' : 'signal wait', false, { transient: true, error: err?.message || String(err || '') });
+        if (err?.status === 429) this.pollRetryAt = Math.max(Number(err.retryAt) || 0, Date.now() + Math.min(60000, 5000 * 2 ** Math.min(fails, 4)));
+        if (['room_closed', 'room_not_found', 'room_preparation_expired'].includes(err?.message)) { this.stopPolling(); this.onDisconnect({ state: 'room_closed' }); }
+        this._emitStatus(fails > 2 ? 'signal retry' : 'signal wait', this.dataChannel?.readyState === 'open', { transient: true, error: err?.message || String(err || '') });
         // После открытия DataChannel signaling является вспомогательным.
         // Его временная ошибка не означает разрыв прямого P2P-канала.
         if (this.connected && (fails === 3 || fails % 8 === 0)) {
@@ -2494,19 +2519,33 @@ export class NetworkBridge {
         }
       } finally {
         busy = false;
+        if (generation !== this.pollGeneration) return;
+        if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') { this.stopPolling(); return; }
         // close() may have run while signal_poll / signal_ack was in flight.
         if (this.closed || !this.roomId || !this.peerId) {
           this.pollTimer = 0;
           return;
         }
-        const normalDelay = this.connected ? 15000 : intervalMs;
+        const normalDelay = intervalMs;
         const backoff = Math.min(15000, normalDelay + fails * 800);
         this.pollTimer = setTimeout(tick, fails ? backoff : normalDelay);
       }
     };
     this.pollTimer = setTimeout(tick, 20);
   }
+  suspendGameRequests() {
+    this.recovering = true;
+    this.stopPolling();
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = 0;
+  }
+  resumeGameRequests() {
+    this.recovering = false;
+    if (this.connected) this._startHeartbeat();
+    else if (!this.closed && this.roomId) this._startPolling(3000);
+  }
   stopPolling() {
+    this.pollGeneration++;
     clearTimeout(this.pollTimer);
     this.pollTimer = 0;
   }
@@ -2614,11 +2653,7 @@ export class NetworkBridge {
     this.disconnectTimer = 0;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = 0;
-    if (this.roomId && this.roomSecret) {
-      try {
-        await this._req('room_close', { roomId: this.roomId, roomSecret: this.roomSecret });
-      } catch {}
-    }
+    const closingRoom = this.roomId && this.roomSecret ? { roomId: this.roomId, roomSecret: this.roomSecret } : null;
     try {
       this.dataChannel?.close?.();
     } catch {}
@@ -2635,9 +2670,11 @@ export class NetworkBridge {
     this.remotePeerId = '';
     this.role = '';
     this.pendingIce = [];
+    if (closingRoom) await this._req('room_close', closingRoom);
   }
 }
 export default NetworkBridge;
+
 
 
 
