@@ -327,10 +327,12 @@ export class NetworkBridge {
     return new Promise(resolve => {
       let settled = false;
       let timer = 0;
+      let probe = 0;
       const finish = complete => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearInterval(probe);
         this.peer?.removeEventListener?.('icegatheringstatechange', onChange);
         resolve(complete);
       };
@@ -340,6 +342,11 @@ export class NetworkBridge {
         }
       };
       this.peer.addEventListener('icegatheringstatechange', onChange);
+      const startedAt = Date.now();
+      // Do not wait the full gather cap once a LAN srflx route is available.
+      probe = setInterval(() => {
+        if (this.forceLocalOnly && this.iceDiagnostics.srflx && Date.now() - startedAt >= 1000) finish(false);
+      }, 200);
       timer = setTimeout(() => finish(false), timeoutMs);
     });
   }
@@ -805,6 +812,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 

@@ -63,8 +63,20 @@
     world.style.width = `${Math.floor(w)}px`;
     world.style.height = `${Math.floor(h)}px`;
   };
+  const updateUnfinishedBattle = () => {
+    const box = document.querySelector('[data-unfinished-battle]');
+    if (!box) return;
+    const draft = state.snapshot?.gameData?.war_hearts_matchDraft || state.snapshot?.gameData?.matchDraft;
+    const terminal = ['settled','forfeited','disputed','aborted','refunded'].includes(draft?.ranked?.serverStatus);
+    const final = ['paid','refunded','not_required'].includes(draft?.ranked?.economy?.status);
+    const exists = !!(draft?.gameId === 'war_hearts' && (draft?.ranked?.matchId || draft?.transport?.roomId) && draft?.network?.ranked && !(terminal && final));
+    box.hidden = !exists;
+    const description = box.querySelector('[data-unfinished-description]');
+    if (description) description.textContent = terminal ? 'Бой окончен. Сервер завершает расчёт ставки.' : 'Есть сохранённый незаконченный бой. Продолжите его или запросите завершение. Последствия выхода и расчёт ставки определяет сервер.';
+  };
   const applySnapshot = snapshot => {
     state.snapshot = snapshot || state.snapshot || {};
+    updateUnfinishedBattle();
     const user = state.snapshot?.user || {};
     const wallet = state.snapshot?.wallet || {};
     const shards = $('shards-count');
@@ -371,8 +383,14 @@
           <div class="bt-game-arrow">›</div>
         </button>
 
-        <button class="bt-game-card" type="button" data-recover-game style="border:1px solid #ff526d;color:#ffd2dc">↻ Завершить / сбросить «Войну Сердец»</button>
-        <p style="font-size:12px;color:#bbb">Откроет восстановление морского боя. Другие данные приложения не очищаются. Возврат ставки проверяет сервер.</p>
+        <section data-unfinished-battle hidden style="padding:16px;border:1px solid #ff526d;border-radius:18px;margin:12px 0;color:#ffd2dc;min-width:0">
+          <h3 style="margin:0 0 8px">Незаконченный бой</h3>
+          <p data-unfinished-description style="font-size:13px;line-height:1.5"></p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <button type="button" data-continue-game style="flex:1 1 120px;min-height:44px;white-space:normal;padding:12px;border-radius:12px">Продолжить</button>
+            <button type="button" data-recover-game style="flex:1 1 160px;min-height:44px;white-space:normal;padding:12px;border-radius:12px">Завершить / сбросить</button>
+          </div>
+        </section>
         <div class="bt-game-card bt-game-card-soon" aria-disabled="true">
           <div class="bt-game-icon">🏆</div>
           <div class="bt-game-info">
@@ -387,6 +405,8 @@
     `;
     panel.querySelector('[data-panel-close]')?.addEventListener('click', closePanel);
     panel.querySelector('[data-game="war_hearts"]')?.addEventListener('click', () => openGame('war_hearts'));
+    updateUnfinishedBattle();
+    panel.querySelector('[data-continue-game]')?.addEventListener('click', () => openGame('war_hearts'));
     panel.querySelector('[data-recover-game]')?.addEventListener('click', () => {
       state.recoveryRequested = true;
       openGame('war_hearts');
@@ -532,6 +552,11 @@
         return;
       }
       if (d.type === 'GC_SAVE_DATA') {
+        if (gameId === 'war_hearts' && d.payload?.key === 'matchDraft') {
+          state.snapshot = state.snapshot || {};
+          state.snapshot.gameData = { ...(state.snapshot.gameData || {}), war_hearts_matchDraft: d.payload.data };
+          updateUnfinishedBattle();
+        }
         send('GC_SAVE_DATA', { ...(d.payload || {}), capabilityToken: getGameCapability(gameId) || String(d.capabilityToken || '') });
         return;
       }
