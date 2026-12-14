@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-14 21:40:53 UTC
+Сгенерировано: 2026-12-14 22:30:39 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1957,6 +1957,7 @@ const jsonParse = raw => {
   }
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+const gameInstanceId = globalThis.crypto?.randomUUID?.() || makeId('instance');
 const rpcPending = new Map();
 const DIAGNOSTICS_REV = '20261214-stability-15';
 const diagnostic = (stage, fields = {}) => {
@@ -2059,6 +2060,7 @@ export class NetworkBridge {
     this.pendingIce = [];
     this.processedSignalSeqs = new Set();
     this.connected = false;
+    this.instanceId = gameInstanceId;
     this.closed = false;
     this.disconnectTimer = 0;
     this.iceRestartAttempts = 0;
@@ -2085,7 +2087,7 @@ export class NetworkBridge {
     const backoffDelays = [2000, 4000, 8000, 16000];
     for (let attempt = 0; attempt <= backoffDelays.length; attempt++) {
       try {
-        return await requestHost(action, { displayName: this.displayName, gameId: this.gameId, ...data });
+        return await requestHost(action, { instanceId: this.instanceId, displayName: this.displayName, gameId: this.gameId, ...data });
       } catch (error) {
         lastError = error;
         const message = String(error?.message || '');
@@ -2558,6 +2560,7 @@ export class NetworkBridge {
         this.pollInFlight = request;
         let res;
         try { res = await request; } finally { if (this.pollInFlight === request) this.pollInFlight = null; }
+        if (res?.ok === false) throw new Error(res.reason || 'signal_poll_rejected');
         fails = 0;
         if (generation !== this.pollGeneration || this.closed) return;
         const ackSeqs = [];
@@ -2578,7 +2581,7 @@ export class NetworkBridge {
       } catch (err) {
         fails++;
         if (err?.status === 429) this.pollRetryAt = Math.max(Number(err.retryAt) || 0, Date.now() + Math.min(60000, 5000 * 2 ** Math.min(fails, 4)));
-        if (['room_closed', 'room_not_found', 'room_preparation_expired'].includes(err?.message)) { this.stopPolling(); this.onDisconnect({ state: 'room_closed' }); }
+        if (['room_closed', 'room_not_found', 'room_preparation_expired','account_game_owned_elsewhere'].includes(err?.message)) { this.stopPolling(); this.onDisconnect({ state: 'room_closed' }); }
         this._emitStatus(fails > 2 ? 'signal retry' : 'signal wait', this.dataChannel?.readyState === 'open', { transient: true, error: err?.message || String(err || '') });
         // После открытия DataChannel signaling является вспомогательным.
         // Его временная ошибка не означает разрыв прямого P2P-канала.
@@ -2623,6 +2626,13 @@ export class NetworkBridge {
     this.heartbeatTimer = setInterval(() => {
       if (document.hidden || !this.connected) return;
       this.heartbeat().catch(error => {
+        if (error?.message === 'account_game_owned_elsewhere') {
+          this.stopPolling(); clearInterval(this.heartbeatTimer); this.heartbeatTimer=0;
+          this.closed=true; this.connected=false;
+          this.dataChannel?.close(); this.peer?.close();
+          this.onDisconnect({state:'account_game_owned_elsewhere'}); return;
+        }
+
         this._emitStatus('presence degraded', true, { transient: true, error: error?.message || String(error || '') });
       });
     }, 60000);
@@ -2632,7 +2642,7 @@ export class NetworkBridge {
     this.forceLocalOnly = !!opts.forceLocalOnly;
     this.ranked = !!opts.ranked;
     if (!this.roomId) {
-      await this.createRoom({ createJoinToken: !this.forceLocalOnly });
+      await this.createRoom({ createJoinToken: opts.createJoinToken !== false && !this.forceLocalOnly });
     }
     this.role = 'host';
     if (Object.prototype.hasOwnProperty.call(opts, 'ranked') || Object.prototype.hasOwnProperty.call(opts, 'forceLocalOnly')) {
@@ -2755,6 +2765,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 
