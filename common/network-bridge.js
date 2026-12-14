@@ -1,4 +1,4 @@
-const networkSafeCodes = new Set(["ranked_rps_commit_conflict", "ranked_rps_round_mismatch", "ranked_escrow_not_funded", "ranked_rps_match_not_pending", "ranked_rps_reveal_not_ready", "ranked_rps_reveal_mismatch", "ranked_rps_reveal_conflict", "ranked_rps_round_limit", "ranked_stake_match_not_pending", "wallet_insufficient_shards", "wallet_payout_lock_missing", "wallet_payout_balance_invalid", "wallet_stake_after_finalization", "wallet_settlement_direction_conflict", "ranked_preparation_expired", "room_preparation_expired", "room_closed", "room_not_found", "ranked_match_not_found", "ranked_match_economy_conflict", "ranked_settlement_conflict", "social_server_backoff_active", "game_rpc_backpressure", "game_rpc_expired", "server_settlement_pending", "ranked_rps_choice_unavailable", "game_recovery_in_progress"]);
+const networkSafeCodes = new Set(["ydb_resource_exhausted", "ydb_query_error", "server_rate_limited", "social_server_backoff_active", "ranked_rps_commit_conflict", "ranked_rps_round_mismatch", "ranked_escrow_not_funded", "ranked_rps_match_not_pending", "ranked_rps_reveal_not_ready", "ranked_rps_reveal_mismatch", "ranked_rps_reveal_conflict", "ranked_rps_round_limit", "ranked_stake_match_not_pending", "wallet_insufficient_shards", "wallet_payout_lock_missing", "wallet_payout_balance_invalid", "wallet_stake_after_finalization", "wallet_settlement_direction_conflict", "ranked_preparation_expired", "room_preparation_expired", "room_closed", "room_not_found", "ranked_match_not_found", "ranked_match_economy_conflict", "ranked_settlement_conflict", "social_server_backoff_active", "game_rpc_backpressure", "game_rpc_expired", "server_settlement_pending", "ranked_rps_choice_unavailable", "game_recovery_in_progress"]);
 /**
  * common/network-bridge.js
  * Общий WebRTC DataChannel + Yandex Cloud Function signaling bridge.
@@ -15,7 +15,7 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
-const DIAGNOSTICS_REV = '20261210-invite-idle-13';
+const DIAGNOSTICS_REV = '20261214-stability-14';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
     action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
@@ -44,10 +44,11 @@ window.addEventListener('message', event => {
   if (!pending) return;
   rpcPending.delete(requestId);
   clearTimeout(pending.timer);
-  diagnostic('rpc_result', { action: pending.action, outcome: payload.ok ? 'ok' : 'error', code: payload.ok ? '' : (networkSafeCodes.has(payload.error) ? payload.error : 'rpc_rejected'), status: Number(payload.status || (payload.ok ? 200 : 500)), durationMs: Date.now() - pending.startedAt });
+  diagnostic('rpc_result', { action: pending.action, outcome: payload.ok ? 'ok' : 'error', code: payload.ok ? '' : (networkSafeCodes.has(payload.errorCode || payload.error) ? (payload.errorCode || payload.error) : 'rpc_rejected'), status: Number(payload.status || (payload.ok ? 200 : 500)), durationMs: Date.now() - pending.startedAt });
   if (!payload.ok) {
     const error = new Error(payload.error || 'game_rpc_failed');
     error.status = Number(payload.status || 500);
+    error.code = payload.errorCode || ''; 
     error.retryAt = Number(payload.retryAt) || 0;
     pending.reject(error);
     return;
@@ -150,8 +151,10 @@ export class NetworkBridge {
   }
   _emitStatus(label, online = false, extra = {}) {
     if (!this.closed && this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') online = true;
-    diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState });
-    this.onStatus({ label, online, ice: this.iceDiagnostics, ...extra });
+    const signalingState = this.peer?.signalingState || '';
+    const iceState = this.peer?.iceConnectionState || '';
+    diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState, signalingState, iceState });
+    this.onStatus({ label, online, ice: this.iceDiagnostics, signalingState, iceState, ...extra });
   }
   _markIceCandidate(candidate) {
     const type = getCandidateType(candidate);
@@ -509,7 +512,7 @@ export class NetworkBridge {
       const desc = data?.sdp && typeof data.sdp === 'object' ? data.sdp : data;
       await this.peer.setRemoteDescription(new RTCSessionDescription(desc));
       for (const c of this.pendingIce.splice(0)) {
-        await this.peer.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        await this.peer.addIceCandidate(new RTCIceCandidate(c));
       }
       const answer = await this.peer.createAnswer();
       await this.peer.setLocalDescription(answer);
@@ -530,7 +533,7 @@ export class NetworkBridge {
         await this.peer.setRemoteDescription(new RTCSessionDescription(desc));
       }
       for (const c of this.pendingIce.splice(0)) {
-        await this.peer.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        await this.peer.addIceCandidate(new RTCIceCandidate(c));
       }
       return;
     }
@@ -541,14 +544,14 @@ export class NetworkBridge {
         this.pendingIce.push(data);
         return;
       }
-      await this.peer.addIceCandidate(new RTCIceCandidate(data)).catch(() => {});
+      await this.peer.addIceCandidate(new RTCIceCandidate(data));
     }
   }
   _startPolling(intervalMs = 3000) {
     this.stopPolling();
     const generation = this.pollGeneration;
     const startedAt = Date.now();
-    intervalMs = Math.max(5000, intervalMs);
+    intervalMs = Math.max(10000, intervalMs);
     diagnostic('signal_policy', { outcome: 'start', role: this.role });
     let busy = false;
     let fails = 0;
@@ -763,6 +766,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 
