@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-09 23:37:05 UTC
+Сгенерировано: 2026-12-14 17:29:53 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1933,7 +1933,7 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
-const DIAGNOSTICS_REV = '20261210-room-lifecycle-12';
+const DIAGNOSTICS_REV = '20261210-invite-idle-13';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
     action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
@@ -2124,7 +2124,7 @@ export class NetworkBridge {
     return this.iceServers;
   }
   async heartbeat() {
-    return this._req('presence_heartbeat', { deviceId: 'web', gameId: this.gameId, roomId: this.roomId || '' });
+    return this._req('presence_heartbeat', { deviceId: 'web', gameId: this.gameId, roomId: this.roomId || '', roomSecret: this.roomSecret || '' });
   }
   async getLeaderboard() {
     return this._req('leaderboard_v2_get', {});
@@ -2466,7 +2466,7 @@ export class NetworkBridge {
     this.stopPolling();
     const generation = this.pollGeneration;
     const startedAt = Date.now();
-    intervalMs = Math.max(2500, intervalMs);
+    intervalMs = Math.max(5000, intervalMs);
     diagnostic('signal_policy', { outcome: 'start', role: this.role });
     let busy = false;
     let fails = 0;
@@ -2526,7 +2526,7 @@ export class NetworkBridge {
           this.pollTimer = 0;
           return;
         }
-        const normalDelay = intervalMs;
+        const normalDelay = this.role === 'host' && !this.peer?.remoteDescription ? Math.min(15000, intervalMs + Math.floor((Date.now() - startedAt) / 30000) * 2500) : intervalMs;
         const backoff = Math.min(15000, normalDelay + fails * 800);
         this.pollTimer = setTimeout(tick, fails ? backoff : normalDelay);
       }
@@ -2670,10 +2670,18 @@ export class NetworkBridge {
     this.remotePeerId = '';
     this.role = '';
     this.pendingIce = [];
-    if (closingRoom) await this._req('room_close', closingRoom);
+    if (closingRoom) {
+      try { await this._req('room_close', closingRoom); this.roomClosePending = false; }
+      catch (error) {
+        this.roomClosePending = true;
+        diagnostic('rpc_result', { action: 'room_close', outcome: 'error', status: Number(error?.status) || 0, code: networkSafeCodes.has(error?.message) ? error.message : 'rpc_rejected' });
+        // Local transport is already closed. Let the authenticated lease expire; never retry in a loop.
+      }
+    }
   }
 }
 export default NetworkBridge;
+
 
 
 
