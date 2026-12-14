@@ -15,7 +15,7 @@ const jsonParse = raw => {
 };
 const makeId = prefix => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 const rpcPending = new Map();
-const DIAGNOSTICS_REV = '20261214-stability-14';
+const DIAGNOSTICS_REV = '20261214-stability-15';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
     action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
@@ -27,6 +27,12 @@ const diagnostic = (stage, fields = {}) => {
     label: ["waiting", "connecting", "transport connected", "online", "closed", "reconnecting", "ice failed", "send offer", "offer sent", "offer received", "send answer", "answer sent", "answer received", "send ice", "ice sent", "ice received", "ice retry", "signal retry", "signal wait", "signaling degraded", "presence degraded", "lan waiting", "lan connecting", "ice gathering slow"].includes(fields.label) ? fields.label : 'other',
     role: ['host', 'guest'].includes(fields.role) ? fields.role : '',
     channelState: ['connecting', 'open', 'closing', 'closed'].includes(fields.channelState) ? fields.channelState : '',
+    recoveryGeneration: Math.min(10000, Math.max(0, Number(fields.recoveryGeneration) || 0)),
+    channelOpenDurationMs: Math.max(0, Number(fields.channelOpenDurationMs) || 0),
+    lastRemoteSignalAgeMs: Math.max(0, Number(fields.lastRemoteSignalAgeMs) || 0),
+    iceRestartInFlight: fields.iceRestartInFlight === true,
+    signalingState: ['stable','have-local-offer','have-remote-offer','closed'].includes(fields.signalingState) ? fields.signalingState : '',
+    iceState: ['new','checking','connected','completed','disconnected','failed','closed'].includes(fields.iceState) ? fields.iceState : '',
     peerState: ['new', 'connecting', 'connected', 'disconnected', 'failed', 'closed'].includes(fields.peerState) ? fields.peerState : '' };
   try {
     window.parent.postMessage({ kind: 'vitrina:game', bridgeId: safe(window.__GC_BRIDGE_ID),
@@ -113,6 +119,11 @@ export class NetworkBridge {
     this.closed = false;
     this.disconnectTimer = 0;
     this.iceRestartAttempts = 0;
+    this.iceRestartTask = null;
+    this.recoveryGeneration = 0;
+    this.channelOpenedAt = 0;
+    this.lastRemoteSignalAt = 0;
+    this.pollInFlight = null;
     this.iceServers = getIceServers();
     this.trickleIce = false;
     this.iceDiagnostics = { host: false, srflx: false, relay: false, selected: '', usesTurn: false, updatedAt: 0 };
@@ -153,7 +164,7 @@ export class NetworkBridge {
     if (!this.closed && this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') online = true;
     const signalingState = this.peer?.signalingState || '';
     const iceState = this.peer?.iceConnectionState || '';
-    diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState, signalingState, iceState });
+    diagnostic('network_status', { outcome: /failed|err/.test(label) ? 'error' : 'ok', online, label, role: this.role, channelState: this.dataChannel?.readyState, peerState: this.peer?.connectionState, signalingState, iceState, recoveryGeneration: this.recoveryGeneration, iceRestartInFlight: !!this.iceRestartTask, channelOpenDurationMs: this.channelOpenedAt ? Date.now() - this.channelOpenedAt : 0, lastRemoteSignalAgeMs: this.lastRemoteSignalAt ? Date.now() - this.lastRemoteSignalAt : 0 });
     this.onStatus({ label, online, ice: this.iceDiagnostics, signalingState, iceState, ...extra });
   }
   _markIceCandidate(candidate) {
@@ -333,6 +344,8 @@ export class NetworkBridge {
     });
   }
   _initPeer() {
+    if (this.dataChannel) this.dataChannel.onclose = null;
+    if (this.peer) this.peer.onconnectionstatechange = null;
     try {
       this.dataChannel?.close?.();
     } catch {}
@@ -350,6 +363,7 @@ export class NetworkBridge {
     // srflx-кандидаты с одинаковым внешним IP всё равно дают прямое локальное соединение.
     const peerConfig = { iceServers: this.iceServers || getIceServers(), iceCandidatePoolSize: 0, iceTransportPolicy: 'all', bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' };
     this.peer = new RTCPeerConnection(peerConfig);
+    const boundPeer = this.peer;
     this.peer.onicecandidate = event => {
       if (!event.candidate) return;
       this._markIceCandidate(event.candidate);
@@ -359,6 +373,7 @@ export class NetworkBridge {
       });
     };
     this.peer.onconnectionstatechange = () => {
+      if (this.closed || this.peer !== boundPeer) return;
       const st = this.peer?.connectionState || 'unknown';
       if (st === 'connected') {
         clearTimeout(this.disconnectTimer);
@@ -427,6 +442,7 @@ export class NetworkBridge {
       if (this.closed || this.recovering || this.dataChannel !== channel || channel.readyState !== 'open' || opened) return;
       opened = true;
       this.connected = true;
+      this.channelOpenedAt = Date.now();
       this.stopPolling();
       diagnostic('signal_policy', { outcome: 'ok', role: this.role, channelState: 'open', online: true });
       this._startHeartbeat();
@@ -438,7 +454,7 @@ export class NetworkBridge {
     // A remotely supplied channel may already be open when it is bound.
     if (channel.readyState === 'open') queueMicrotask(handleOpen);
     this.dataChannel.onclose = () => {
-      if (this.dataChannel !== channel) return;
+      if (this.closed || this.dataChannel !== channel) return;
       this.connected = false;
       if (!this.closed) {
         this._startPolling(3000);
@@ -477,14 +493,25 @@ export class NetworkBridge {
     this._emitStatus(`${type} sent`, false, { signalType: type });
     return res;
   }
-  async _restartIceWithServerConfig() {
-    if (!this.peer || this.closed) {
-      throw new Error('peer_unavailable');
-    }
-    const iceServers = await this._loadRtcConfig();
-    this._startPolling(3000);
-    this.peer.setConfiguration({ ...this.peer.getConfiguration(), iceServers, iceTransportPolicy: 'all' });
-    return this._makeAndSendOffer('ice-restart', { iceRestart: true });
+  _restartIceWithServerConfig() {
+    if (this.iceRestartTask) return this.iceRestartTask;
+    const peer = this.peer;
+    const generation = ++this.recoveryGeneration;
+    const run = (async () => {
+      if (!peer || this.closed) throw new Error('peer_unavailable');
+      const iceServers = await this._loadRtcConfig();
+      if (this.closed || this.peer !== peer || generation !== this.recoveryGeneration) return;
+      this._startPolling(1500);
+      peer.setConfiguration({ ...peer.getConfiguration(), iceServers, iceTransportPolicy: 'all' });
+      if (!this.dataChannel || ['closing', 'closed'].includes(this.dataChannel.readyState)) {
+        this._bindDataChannel(peer.createDataChannel('game', { ordered: true }));
+      }
+      return this._makeAndSendOffer('ice-restart', { iceRestart: true });
+    })();
+    this.iceRestartTask = run;
+    const clear = () => { if (this.iceRestartTask === run) this.iceRestartTask = null; };
+    run.then(clear, clear);
+    return run;
   }
   async _makeAndSendOffer(reason = 'offer', options = {}) {
     if (!this.peer || this.closed) {
@@ -507,6 +534,7 @@ export class NetworkBridge {
     const type = safe(msg?.type || payload?.type);
     const data = msg?.data ?? payload?.data ?? null;
     if (!this.peer || !type || !data) return;
+    this.lastRemoteSignalAt = Date.now();
     if (type === 'offer') {
       this._emitStatus('offer received', false, { signalType: 'offer' });
       const desc = data?.sdp && typeof data.sdp === 'object' ? data.sdp : data;
@@ -529,7 +557,7 @@ export class NetworkBridge {
     if (type === 'answer') {
       this._emitStatus('answer received', false, { signalType: 'answer' });
       const desc = data?.sdp && typeof data.sdp === 'object' ? data.sdp : data;
-      if (!this.peer.remoteDescription || this.peer.remoteDescription.type !== 'answer') {
+      if (this.peer.signalingState === 'have-local-offer') {
         await this.peer.setRemoteDescription(new RTCSessionDescription(desc));
       }
       for (const c of this.pendingIce.splice(0)) {
@@ -548,10 +576,11 @@ export class NetworkBridge {
     }
   }
   _startPolling(intervalMs = 3000) {
+    if (this.pollTimer) return;
     this.stopPolling();
     const generation = this.pollGeneration;
     const startedAt = Date.now();
-    intervalMs = Math.max(10000, intervalMs);
+    intervalMs = Math.max(1500, intervalMs);
     diagnostic('signal_policy', { outcome: 'start', role: this.role });
     let busy = false;
     let fails = 0;
@@ -574,7 +603,11 @@ export class NetworkBridge {
       }
       busy = true;
       try {
-        const res = await this._req('signal_poll', { roomId: this.roomId, roomSecret: this.roomSecret, peerId: this.peerId });
+        if (this.pollInFlight) { await this.pollInFlight.catch(() => null); return; }
+        const request = this._req('signal_poll', { roomId: this.roomId, roomSecret: this.roomSecret, peerId: this.peerId });
+        this.pollInFlight = request;
+        let res;
+        try { res = await request; } finally { if (this.pollInFlight === request) this.pollInFlight = null; }
         fails = 0;
         if (generation !== this.pollGeneration || this.closed) return;
         const ackSeqs = [];
@@ -611,7 +644,8 @@ export class NetworkBridge {
           this.pollTimer = 0;
           return;
         }
-        const normalDelay = this.role === 'host' && !this.peer?.remoteDescription ? Math.min(15000, intervalMs + Math.floor((Date.now() - startedAt) / 30000) * 2500) : intervalMs;
+        const elapsed = Date.now() - startedAt;
+        const normalDelay = elapsed < 20000 ? intervalMs : elapsed < 60000 ? 5000 : 10000;
         const backoff = Math.min(15000, normalDelay + fails * 800);
         this.pollTimer = setTimeout(tick, fails ? backoff : normalDelay);
       }
@@ -716,7 +750,11 @@ export class NetworkBridge {
   generateLanCode() {
     // Только цифры: легко продиктовать другу голосом.
     let code = '';
-    for (let i = 0; i < 6; i++) code += String(Math.floor(Math.random() * 10));
+    while (code.length < 6) {
+      for (const value of crypto.getRandomValues(new Uint8Array(12))) {
+        if (value < 250 && code.length < 6) code += String(value % 10);
+      }
+    }
     return code;
   }
   async registerLanCode(code, roomId, roomSecret, ranked, localOnly = true) {
@@ -733,6 +771,7 @@ export class NetworkBridge {
   }
   async close() {
     this.closed = true;
+    this.recoveryGeneration++;
     this.stopPolling();
     clearTimeout(this.disconnectTimer);
     this.disconnectTimer = 0;
@@ -766,6 +805,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 
