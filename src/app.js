@@ -230,9 +230,8 @@
     if (params.get('join')) {
       launchUrl.searchParams.set('join', params.get('join'));
     }
-    if (params.get('inviteFriend')) {
-      launchUrl.searchParams.set('inviteFriend', params.get('inviteFriend'));
-    }
+    if (params.get('privateInvite')) { launchUrl.searchParams.set('privateInvite', params.get('privateInvite')); launchUrl.searchParams.set('inviteRole', params.get('inviteRole') || 'guest'); }
+    if (params.get('inviteFriend')) { launchUrl.searchParams.set('inviteFriend', params.get('inviteFriend')); }
     const safeLaunchUrl = launchUrl.toString().replace(/"/g, '&quot;');
     const safeTitle = game.title.replace(/"/g, '&quot;');
     const safeGameId = game.id.replace(/"/g, '&quot;');
@@ -586,7 +585,7 @@
     bindScrollProxy();
     const launchParams = new URLSearchParams(window.location.search);
     if (launchParams.get('gcGame') === 'war_hearts' || launchParams.get('game') === 'war_hearts') {
-      if (launchParams.get('join') || launchParams.get('inviteFriend')) {
+      if (launchParams.get('join') || launchParams.get('inviteFriend') || launchParams.get('privateInvite')) {
         setTimeout(() => openGame('war_hearts'), 120);
       }
     }

@@ -6,11 +6,11 @@
 
 import {
   attachEmbeddedFriendsCoreMethods
-} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.9';
+} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.9-private-invites-1-private-invites-1';
 
 const FRIENDS_BASE =
   'https://vi3na1bita.website.yandexcloud.net/Friends';
-const DEFAULT_BUILD = '9.6.9';
+const DEFAULT_BUILD = '9.6.9-private-invites-1';
 const RPC_TIMEOUT_MS = 20000;
 
 const pending = new Map();
@@ -252,7 +252,8 @@ export const mountCanonicalFriends = async ({
   root.innerHTML = '';
 
   const ui = module.mountFriendsUI(root, core, {
-    onGameInvite,
+    onGameInvite:args=>requestHost('createPrivateGameInvite',[args]),
+    onPrivateInviteStart:result=>requestHost('openPrivateGameInvite',[result]),
     onEnableWebPush: async () => {
       const result = await requestHost('enableEmbeddedWebPush');
       webPushEnabled = !!result?.ok;
