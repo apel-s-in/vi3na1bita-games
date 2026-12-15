@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-15 16:16:24 UTC
+Сгенерировано: 2026-12-15 18:35:53 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1962,7 +1962,7 @@ const rpcPending = new Map();
 const DIAGNOSTICS_REV = '20261214-stability-15';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
-    action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
+    action: /^[a-z][a-z0-9_]{0,63}$/.test(fields.action || '') ? fields.action : '',
     outcome: ['ok', 'error', 'timeout', 'start'].includes(fields.outcome) ? fields.outcome : '',
     code: networkSafeCodes.has(fields.code) ? fields.code : ['data_clone_error', 'post_message_failed', 'rpc_rejected', 'rpc_timeout', 'bridge_missing'].includes(fields.code) ? fields.code : '',
     status: Number.isFinite(fields.status) ? Math.max(0, Math.min(599, fields.status)) : 0,
