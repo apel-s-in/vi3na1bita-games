@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-15 00:00:04 UTC
+Сгенерировано: 2026-12-15 11:39:22 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1094,9 +1094,8 @@ Important:
     if (params.get('join')) {
       launchUrl.searchParams.set('join', params.get('join'));
     }
-    if (params.get('inviteFriend')) {
-      launchUrl.searchParams.set('inviteFriend', params.get('inviteFriend'));
-    }
+    if (params.get('privateInvite')) { launchUrl.searchParams.set('privateInvite', params.get('privateInvite')); launchUrl.searchParams.set('inviteRole', params.get('inviteRole') || 'guest'); }
+    if (params.get('inviteFriend')) { launchUrl.searchParams.set('inviteFriend', params.get('inviteFriend')); }
     const safeLaunchUrl = launchUrl.toString().replace(/"/g, '&quot;');
     const safeTitle = game.title.replace(/"/g, '&quot;');
     const safeGameId = game.id.replace(/"/g, '&quot;');
@@ -1450,7 +1449,7 @@ Important:
     bindScrollProxy();
     const launchParams = new URLSearchParams(window.location.search);
     if (launchParams.get('gcGame') === 'war_hearts' || launchParams.get('game') === 'war_hearts') {
-      if (launchParams.get('join') || launchParams.get('inviteFriend')) {
+      if (launchParams.get('join') || launchParams.get('inviteFriend') || launchParams.get('privateInvite')) {
         setTimeout(() => openGame('war_hearts'), 120);
       }
     }
@@ -1654,11 +1653,11 @@ jobs:
 
 import {
   attachEmbeddedFriendsCoreMethods
-} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.9';
+} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.9-private-invites-1-private-invites-1';
 
 const FRIENDS_BASE =
   'https://vi3na1bita.website.yandexcloud.net/Friends';
-const DEFAULT_BUILD = '9.6.9';
+const DEFAULT_BUILD = '9.6.9-private-invites-1';
 const RPC_TIMEOUT_MS = 20000;
 
 const pending = new Map();
@@ -1900,7 +1899,8 @@ export const mountCanonicalFriends = async ({
   root.innerHTML = '';
 
   const ui = module.mountFriendsUI(root, core, {
-    onGameInvite,
+    onGameInvite:args=>requestHost('createPrivateGameInvite',[args]),
+    onPrivateInviteStart:result=>requestHost('openPrivateGameInvite',[result]),
     onEnableWebPush: async () => {
       const result = await requestHost('enableEmbeddedWebPush');
       webPushEnabled = !!result?.ok;
@@ -2765,6 +2765,7 @@ export class NetworkBridge {
   }
 }
 export default NetworkBridge;
+
 
 
 
