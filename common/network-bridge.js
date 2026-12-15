@@ -211,6 +211,11 @@ export class NetworkBridge {
     return true;
   }
   async _loadRtcConfig() {
+    if (this._rtcConfigPromise) return this._rtcConfigPromise;
+    this._rtcConfigPromise = this._fetchRtcConfig();
+    return this._rtcConfigPromise;
+  }
+  async _fetchRtcConfig() {
     try {
       const res = await this._req('rtc_config', {});
       if (Array.isArray(res.iceServers) && res.iceServers.length) {
@@ -696,6 +701,7 @@ export class NetworkBridge {
   }
   async connectAsHost(opts = {}) {
     this.closed = false;
+    await this._loadRtcConfig();
     this.forceLocalOnly = !!opts.forceLocalOnly;
     this.ranked = !!opts.ranked;
     if (!this.roomId) {
@@ -716,6 +722,7 @@ export class NetworkBridge {
   }
   async connectAsGuest({ roomId, roomSecret, forceLocalOnly = false, ranked = false, rankedOverride = null }) {
     this.closed = false;
+    await this._loadRtcConfig();
     this.forceLocalOnly = !!forceLocalOnly;
     this.ranked = !!ranked;
     const joined = await this.joinRoom({ roomId, roomSecret });
