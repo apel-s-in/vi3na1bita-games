@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-15 11:39:22 UTC
+Сгенерировано: 2026-12-15 12:00:28 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -978,13 +978,13 @@ Important:
       <div class="bt-friends-host"></div>
     `;
     try {
-      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.9', document.baseURI).href;
+      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.10', document.baseURI).href;
       const module = await import(moduleUrl);
       state.friendsEmbed?.destroy?.();
       state.friendsEmbed = await module.mountCanonicalFriends({
         root: panel.querySelector('.bt-friends-host'),
         identity: state.snapshot?.friend || {},
-        build: '9.6.9',
+        build: '9.6.10',
         onGameInvite: ({ friendId, gameId }) => {
           closePanel();
           const url = new URL(window.location.href);
@@ -1653,11 +1653,11 @@ jobs:
 
 import {
   attachEmbeddedFriendsCoreMethods
-} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.9-private-invites-1-private-invites-1';
+} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.10';
 
 const FRIENDS_BASE =
   'https://vi3na1bita.website.yandexcloud.net/Friends';
-const DEFAULT_BUILD = '9.6.9-private-invites-1';
+const DEFAULT_BUILD = '9.6.10';
 const RPC_TIMEOUT_MS = 20000;
 
 const pending = new Map();
