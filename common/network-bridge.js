@@ -139,14 +139,14 @@ export class NetworkBridge {
     this.onIceDiagnostics = () => {};
   }
   async _req(action, data = {}) {
-    const queued=['game_draft','ranked_match_prepare','ranked_stake_prepare','ranked_match_status','signal_poll'].includes(action);
+    const queued=['game_draft','ranked_match_prepare','ranked_stake_prepare','ranked_match_status'].includes(action);
     if(!queued)return this._reqDirect(action,data);
     if((this._gameQueueDepth||0)>=16)throw new Error('game_rpc_backpressure');
     this._gameQueueDepth=(this._gameQueueDepth||0)+1;
     const queuedAt=performance.now();
     const run=async()=>{
       if(performance.now()-queuedAt>15000)throw new Error('game_rpc_expired');
-      const gap= Math.max(0,(this._gameLastRequestAt||0)+100+Math.random()*100-performance.now());
+      const gap= Math.max(0,(this._gameLastRequestAt||0)+60-performance.now());
       if(gap)await new Promise(resolve=>setTimeout(resolve,gap));
       const waitMs=performance.now()-queuedAt;
       this._gameQueueWaitMs=Math.round(waitMs);this._gameLastRequestAt=performance.now();
