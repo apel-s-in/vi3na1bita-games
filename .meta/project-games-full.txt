@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-15 20:44:30 UTC
+Сгенерировано: 2026-12-15 21:33:05 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -1391,6 +1391,11 @@ Important:
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
       const gameId = gameIframe?.dataset?.gameId || state.activeGameId || '';
+      if (d.type === 'GC_GAME_VISIBLE') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
+        return;
+      }
       if (d.type === 'GC_DIAGNOSTIC') {
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
         send('GC_DIAGNOSTIC', d.payload || {});
@@ -1471,6 +1476,7 @@ Important:
   };
   init();
 })();
+
 
 //=================================================
 // FILE: /styles.css
