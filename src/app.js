@@ -527,6 +527,11 @@
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
       const gameId = gameIframe?.dataset?.gameId || state.activeGameId || '';
+      if (d.type === 'GC_GAME_VISIBLE') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
+        return;
+      }
       if (d.type === 'GC_DIAGNOSTIC') {
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
         send('GC_DIAGNOSTIC', d.payload || {});
@@ -607,3 +612,4 @@
   };
   init();
 })();
+
