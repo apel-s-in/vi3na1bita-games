@@ -19,7 +19,7 @@ const rpcPending = new Map();
 const DIAGNOSTICS_REV = '20261214-stability-15';
 const diagnostic = (stage, fields = {}) => {
   const payload = { revision: DIAGNOSTICS_REV, source: 'game_network', stage,
-    action: /^[a-z_]{1,64}$/.test(fields.action || '') ? fields.action : '',
+    action: /^[a-z][a-z0-9_]{0,63}$/.test(fields.action || '') ? fields.action : '',
     outcome: ['ok', 'error', 'timeout', 'start'].includes(fields.outcome) ? fields.outcome : '',
     code: networkSafeCodes.has(fields.code) ? fields.code : ['data_clone_error', 'post_message_failed', 'rpc_rejected', 'rpc_timeout', 'bridge_missing'].includes(fields.code) ? fields.code : '',
     status: Number.isFinite(fields.status) ? Math.max(0, Math.min(599, fields.status)) : 0,
