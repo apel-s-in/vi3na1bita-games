@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-15 13:22:26 UTC
+Сгенерировано: 2026-12-15 14:21:19 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -2082,6 +2082,24 @@ export class NetworkBridge {
     this.onIceDiagnostics = () => {};
   }
   async _req(action, data = {}) {
+    const queued=['game_draft','ranked_match_prepare','ranked_stake_prepare','ranked_match_status','signal_poll'].includes(action);
+    if(!queued)return this._reqDirect(action,data);
+    if((this._gameQueueDepth||0)>=16)throw new Error('game_rpc_backpressure');
+    this._gameQueueDepth=(this._gameQueueDepth||0)+1;
+    const queuedAt=performance.now();
+    const run=async()=>{
+      if(performance.now()-queuedAt>15000)throw new Error('game_rpc_expired');
+      const gap= Math.max(0,(this._gameLastRequestAt||0)+100+Math.random()*100-performance.now());
+      if(gap)await new Promise(resolve=>setTimeout(resolve,gap));
+      const waitMs=performance.now()-queuedAt;
+      this._gameQueueWaitMs=Math.round(waitMs);this._gameLastRequestAt=performance.now();
+      diagnostic('rpc_queue',{action,outcome:'start',durationMs:waitMs,role:this.role});
+      return this._reqDirect(action,data);
+    };
+    const task=(this._gameRequestTail||Promise.resolve()).then(run,run).finally(()=>{this._gameQueueDepth--;});
+    this._gameRequestTail=task.catch(()=>{});return task;
+  }
+  async _reqDirect(action, data = {}) {
     if (this.recovering && !['ranked_match_status','ranked_match_abort','room_close'].includes(action)) throw new Error('game_recovery_in_progress');
     let lastError = null;
     const backoffDelays = [2000, 4000, 8000, 16000];
