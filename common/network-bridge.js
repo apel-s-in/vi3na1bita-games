@@ -525,6 +525,22 @@ export class NetworkBridge {
     this._emitStatus(`${type} sent`, false, { signalType: type });
     return res;
   }
+  async recoverTransport({restart=false}={}) {
+    if(this.closed||this.recovering||!this.roomId||!this.peerId||document.hidden)return false;
+    const stamp=Date.now();
+    if(stamp-Number(this.lastRecoveryActionAt||0)<8000)return false;
+    this.lastRecoveryActionAt=stamp;
+    // A stale 'open' flag is not proof of peer responsiveness. Bounded listening permits a remote restart.
+    this.recoveryListenUntil=stamp+45000;
+    if(!this.peer || this.peer.signalingState==='closed')this._initPeer();
+    this.stopPolling();this._startPolling(2000);
+    if(restart&&this.role==='guest'&&this.peer?.signalingState==='stable')await this._restartIceWithServerConfig();
+    return true;
+  }
+  finishTransportRecovery() {
+    this.recoveryListenUntil=0;
+    if(this.dataChannel?.readyState==='open'&&this.peer?.connectionState==='connected')this.stopPolling();
+  }
   _restartIceWithServerConfig() {
     if (this.iceRestartTask) return this.iceRestartTask;
     const peer = this.peer;
@@ -618,11 +634,12 @@ export class NetworkBridge {
     let fails = 0;
     const tick = async () => {
       if (generation !== this.pollGeneration || this.recovering) return;
+      if(this.recoveryListenUntil && Date.now()>this.recoveryListenUntil){this.recoveryListenUntil=0;this.stopPolling();return;}
       if (this.closed || !this.roomId || !this.peerId) {
         this.pollTimer = 0;
         return;
       }
-      if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') { this.stopPolling(); return; }
+      if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected' && !(this.recoveryListenUntil>Date.now())) { this.stopPolling(); return; }
       if (Date.now() - startedAt > 300000) { this.stopPolling(); this._emitStatus('signaling degraded', false, { error: 'room_preparation_expired' }); return; }
       if (Date.now() < this.pollRetryAt) { this.pollTimer = setTimeout(tick, this.pollRetryAt - Date.now()); return; }
       if (document.hidden) {
@@ -671,7 +688,7 @@ export class NetworkBridge {
       } finally {
         busy = false;
         if (generation !== this.pollGeneration) return;
-        if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected') { this.stopPolling(); return; }
+        if (this.dataChannel?.readyState === 'open' && this.peer?.connectionState === 'connected' && !(this.recoveryListenUntil>Date.now())) { this.stopPolling(); return; }
         // close() may have run while signal_poll / signal_ack was in flight.
         if (this.closed || !this.roomId || !this.peerId) {
           this.pollTimer = 0;
