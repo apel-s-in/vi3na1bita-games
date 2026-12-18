@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-18 20:42:35 UTC
+Сгенерировано: 2026-12-18 21:16:44 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -844,7 +844,7 @@ try {
     </section>
   </main>
 
-  <script src="./src/app.js?rev=20261218-hybrid-chat-1" defer></script>
+  <script src="./src/app.js?rev=20261218-chat-v2" defer></script>
 </body>
 </html>
 
