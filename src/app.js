@@ -545,6 +545,12 @@
     // Слушаем сигналы от внутренней игры
     window.addEventListener('message', e => {
       const d = e.data || {};
+      if (d.kind === 'vitrina:game-host') {
+        const frame = document.querySelector('.bt-game-frame');
+        if (!frame?.contentWindow || e.source !== frame.contentWindow || d.bridgeId !== state.bridgeId) return;
+        if (d.type === 'GC_CHAT_DIRECT') window.parent.postMessage({ kind: 'vitrina:game-host', bridgeId: state.bridgeId, type: 'GC_CHAT_DIRECT', payload: d.payload || {} }, '*');
+        return;
+      }
       if (d.kind !== 'vitrina:game') return;
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
@@ -553,6 +559,11 @@
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
         hideGameLoading($('bt-game-host'));
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
+        return;
+      }
+      if (d.type === 'GC_CHAT_DIRECT') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        window.parent.postMessage({ kind: 'vitrina:game-host', bridgeId: state.bridgeId, type: 'GC_CHAT_DIRECT', payload: d.payload || {} }, '*');
         return;
       }
       if (d.type === 'GC_GAME_VISIBLE') {

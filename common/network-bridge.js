@@ -501,8 +501,13 @@ export class NetworkBridge {
       }
       const data = jsonParse(event.data);
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'CHAT_MESSAGE') {
+      if (data.type === 'E2EE_CHAT_V2') {
         this.onChat(data);
+        return;
+      }
+      if (data.type === 'CHAT_MESSAGE') {
+        // Legacy plaintext chat packets are intentionally ignored.
+        return;
       }
       this.onData(data);
     };
@@ -802,8 +807,12 @@ export class NetworkBridge {
     this.dataChannel.send(text);
     return true;
   }
-  sendChat(text, from = this.displayName) {
-    return this.send({ type: 'CHAT_MESSAGE', payload: { from, text: safe(text).slice(0, 300) }, at: Date.now() });
+  sendEncryptedChat(envelope) {
+    if (!envelope || Number(envelope.cryptoVersion) !== 2 || !envelope.crypto || !envelope.clientMsgId) return false;
+    return this.send({ type: 'E2EE_CHAT_V2', payload: envelope, at: Date.now() });
+  }
+  sendChat() {
+    return false;
   }
   // ─── LAN Wi-Fi: генерация и регистрация кодов ──────────────────────────────
   generateLanCode() {
