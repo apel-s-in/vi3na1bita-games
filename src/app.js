@@ -114,13 +114,13 @@
       <div class="bt-friends-host"></div>
     `;
     try {
-      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.30', document.baseURI).href;
+      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.29', document.baseURI).href;
       const module = await import(moduleUrl);
       state.friendsEmbed?.destroy?.();
       state.friendsEmbed = await module.mountCanonicalFriends({
         root: panel.querySelector('.bt-friends-host'),
         identity: state.snapshot?.friend || {},
-        build: '9.6.30',
+        build: '9.6.29',
         onGameInvite: ({ friendId, gameId }) => {
           closePanel();
           const url = new URL(window.location.href);
@@ -243,6 +243,7 @@
       if (state.snapshot) postToGameFrame(existingFrame, 'GC_SNAPSHOT', state.snapshot);
       return;
     }
+    ensureGameLoading(gameHost);
     const launchUrl = new URL(game.path, window.location.href);
     const params = new URLSearchParams(window.location.search);
     launchUrl.searchParams.set('host', 'game_center');
@@ -556,6 +557,7 @@
       }
       if (d.type === 'GC_GAME_VISIBLE') {
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        hideGameLoading($('bt-game-host'));
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
         return;
       }
