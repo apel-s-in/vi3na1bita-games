@@ -6,11 +6,11 @@
 
 import {
   attachEmbeddedFriendsCoreMethods
-} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.29';
+} from 'https://vi3na1bita.website.yandexcloud.net/Friends/embedded-rpc-contract.js?v=9.6.30';
 
 const FRIENDS_BASE =
   'https://vi3na1bita.website.yandexcloud.net/Friends';
-const DEFAULT_BUILD = '9.6.29';
+const DEFAULT_BUILD = '9.6.30';
 const RPC_TIMEOUT_MS = 20000;
 
 const pending = new Map();
