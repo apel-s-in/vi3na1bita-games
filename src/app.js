@@ -235,6 +235,7 @@
     // Если iframe этой игры уже жив — не пересоздаём.
     const existingFrame = gameHost.querySelector(`.bt-game-frame[data-game-id="${game.id}"]`);
     if (existingFrame) {
+      ensureGameLoading(gameHost);
       showToast(`Возвращаем ${game.title}`);
       fitWorld();
       postToGameFrame(existingFrame, 'GC_INIT', { bridgeId: state.bridgeId, gameId: game.id, capabilityToken: getGameCapability(game.id), snapshot: state.snapshot, at: Date.now() });
@@ -242,7 +243,6 @@
       if (state.snapshot) postToGameFrame(existingFrame, 'GC_SNAPSHOT', state.snapshot);
       return;
     }
-    ensureGameLoading(gameHost);
     const launchUrl = new URL(game.path, window.location.href);
     const params = new URLSearchParams(window.location.search);
     launchUrl.searchParams.set('host', 'game_center');
@@ -255,6 +255,7 @@
     const safeTitle = game.title.replace(/"/g, '&quot;');
     const safeGameId = game.id.replace(/"/g, '&quot;');
     gameHost.innerHTML = `
+      <div class="bt-game-loading" role="status" aria-live="polite"><span class="bt-game-loading-heart" aria-hidden="true">❤</span><span class="bt-game-loading-text">Загрузка игры…</span></div>
       <iframe
         class="bt-game-frame"
         data-game-id="${safeGameId}"
