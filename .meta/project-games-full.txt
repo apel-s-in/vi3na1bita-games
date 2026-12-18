@@ -67,7 +67,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-18 20:33:41 UTC
+Сгенерировано: 2026-12-18 20:34:09 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -848,7 +848,7 @@ try {
     </section>
   </main>
 
-  <script src="./src/app.js?rev=20261218-recovery-1" defer></script>
+  <script src="./src/app.js?rev=20261218-hybrid-chat-1" defer></script>
 </body>
 </html>
 
@@ -1413,6 +1413,12 @@ Important:
     // Слушаем сигналы от внутренней игры
     window.addEventListener('message', e => {
       const d = e.data || {};
+      if (d.kind === 'vitrina:game-host') {
+        const frame = document.querySelector('.bt-game-frame');
+        if (!frame?.contentWindow || e.source !== frame.contentWindow || d.bridgeId !== state.bridgeId) return;
+        if (d.type === 'GC_CHAT_DIRECT') window.parent.postMessage({ kind: 'vitrina:game-host', bridgeId: state.bridgeId, type: 'GC_CHAT_DIRECT', payload: d.payload || {} }, '*');
+        return;
+      }
       if (d.kind !== 'vitrina:game') return;
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
@@ -1421,6 +1427,11 @@ Important:
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
         hideGameLoading($('bt-game-host'));
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
+        return;
+      }
+      if (d.type === 'GC_CHAT_DIRECT') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        window.parent.postMessage({ kind: 'vitrina:game-host', bridgeId: state.bridgeId, type: 'GC_CHAT_DIRECT', payload: d.payload || {} }, '*');
         return;
       }
       if (d.type === 'GC_GAME_VISIBLE') {
@@ -3008,8 +3019,13 @@ export class NetworkBridge {
       }
       const data = jsonParse(event.data);
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'CHAT_MESSAGE') {
+      if (data.type === 'E2EE_CHAT_V2') {
         this.onChat(data);
+        return;
+      }
+      if (data.type === 'CHAT_MESSAGE') {
+        // Legacy plaintext chat packets are intentionally ignored.
+        return;
       }
       this.onData(data);
     };
@@ -3309,8 +3325,12 @@ export class NetworkBridge {
     this.dataChannel.send(text);
     return true;
   }
-  sendChat(text, from = this.displayName) {
-    return this.send({ type: 'CHAT_MESSAGE', payload: { from, text: safe(text).slice(0, 300) }, at: Date.now() });
+  sendEncryptedChat(envelope) {
+    if (!envelope || Number(envelope.cryptoVersion) !== 2 || !envelope.crypto || !envelope.clientMsgId) return false;
+    return this.send({ type: 'E2EE_CHAT_V2', payload: envelope, at: Date.now() });
+  }
+  sendChat() {
+    return false;
   }
   // ─── LAN Wi-Fi: генерация и регистрация кодов ──────────────────────────────
   generateLanCode() {
