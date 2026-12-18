@@ -396,11 +396,16 @@ export class NetworkBridge {
     const peerConfig = { iceServers: this.iceServers || getIceServers(), iceCandidatePoolSize: 0, iceTransportPolicy: 'all', bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' };
     this.peer = new RTCPeerConnection(peerConfig);
     const boundPeer = this.peer;
+    const sentIce=new Set();
     this.peer.onicecandidate = event => {
-      if (!event.candidate) return;
+      if (!event.candidate || this.peer!==boundPeer || this.closed) return;
       this._markIceCandidate(event.candidate);
       if (!this.trickleIce || !this.roomId || !this.remotePeerId) return;
+      const key=JSON.stringify(event.candidate.toJSON?.()||event.candidate);
+      if(sentIce.has(key))return;
+      sentIce.add(key);
       this._sendSignal('ice', event.candidate).catch(error => {
+        sentIce.delete(key);
         this._emitStatus('ice retry', false, { transient: true, signalType: 'ice', error: error?.message || String(error || '') });
       });
     };
@@ -634,11 +639,13 @@ export class NetworkBridge {
     const generation = this.pollGeneration;
     const startedAt = Date.now();
     intervalMs = Math.max(1500, intervalMs);
+    let empty=0;
     diagnostic('signal_policy', { outcome: 'start', role: this.role });
     let busy = false;
     let fails = 0;
     const tick = async () => {
-      if (generation !== this.pollGeneration || this.recovering) return;
+      if (generation !== this.pollGeneration) return;
+      if (this.recovering) {this.pollTimer=setTimeout(tick,intervalMs);return;}
       if(this.recoveryListenUntil && Date.now()>this.recoveryListenUntil){this.recoveryListenUntil=0;this.stopPolling();return;}
       if (this.closed || !this.roomId || !this.peerId) {
         this.pollTimer = 0;
@@ -665,6 +672,7 @@ export class NetworkBridge {
         if (res?.ok === false) throw new Error(res.reason || 'signal_poll_rejected');
         fails = 0;
         if (generation !== this.pollGeneration || this.closed) return;
+        empty=res.messages?.length?0:empty+1;
         const ackSeqs = [];
         for (const msg of res.messages || []) {
           const seq = safe(msg?.seq);
@@ -700,7 +708,8 @@ export class NetworkBridge {
           return;
         }
         const elapsed = Date.now() - startedAt;
-        const normalDelay = elapsed < 20000 ? intervalMs : elapsed < 60000 ? 5000 : 10000;
+        const fast=empty<3 || this.recoveryListenUntil>Date.now() || Date.now()-this.lastRemoteSignalAt<5000;
+        const normalDelay=fast?intervalMs:elapsed<20000?3000:elapsed<60000?6000:12000;
         const backoff = Math.min(15000, normalDelay + fails * 800);
         this.pollTimer = setTimeout(tick, fails ? backoff : normalDelay);
       }

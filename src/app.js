@@ -200,6 +200,7 @@
     if (loading) loading.hidden = true;
   };
   const closeGameHost = () => {
+    if(state.activeGameId==='war_hearts')send('GC_CHAT_VIEW',{friendId:'',capabilityToken:getGameCapability('war_hearts')});
     const gameHost = $('bt-game-host');
     if (gameHost) {
       gameHost.hidden = true;
@@ -442,7 +443,7 @@
       if (window.parent !== window && e.source !== window.parent) return;
       const d = e.data || {};
       if (d.kind !== 'vitrina:game-host') return;
-      if(d.type==='GC_SCREEN_STATUS'){document.querySelector('.bt-game-frame')?.contentWindow?.postMessage(d,'*');return;}
+      if(d.type==='GC_SCREEN_STATUS'||(d.type==='GC_CHAT_CHANGED'&&state.activeGameId==='war_hearts')){document.querySelector('.bt-game-frame')?.contentWindow?.postMessage(d,'*');return;}
       if (d.type === 'GC_INIT') {
         state.bridgeId = d.bridgeId || d.payload?.bridgeId || state.bridgeId || '';
         window.__GC_BRIDGE_ID = state.bridgeId;
@@ -572,7 +573,7 @@
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
         return;
       }
-      if (['GC_SCREEN_ACTIVE','GC_MATCH_AUDIT'].includes(d.type)) {
+      if (['GC_SCREEN_ACTIVE','GC_MATCH_AUDIT','GC_CHAT_VIEW'].includes(d.type)) {
         if(!gameIframe?.contentWindow || e.source!==gameIframe.contentWindow || d.bridgeId!==state.bridgeId)return;
         send(d.type,{...d.payload,gameId,capabilityToken:getGameCapability(gameId)});
         return;
