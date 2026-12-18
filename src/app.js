@@ -181,6 +181,24 @@
     if (gameHost) gameHost.hidden = true;
     state.screen = 'tower';
   };
+  const ensureGameLoading = gameHost => {
+    if (!gameHost) return null;
+    let loading = gameHost.querySelector('.bt-game-loading');
+    if (!loading) {
+      loading = document.createElement('div');
+      loading.className = 'bt-game-loading';
+      loading.setAttribute('role', 'status');
+      loading.setAttribute('aria-live', 'polite');
+      loading.innerHTML = '<span class="bt-game-loading-heart" aria-hidden="true">❤</span><span class="bt-game-loading-text">Загрузка игры…</span>';
+      gameHost.appendChild(loading);
+    }
+    loading.hidden = false;
+    return loading;
+  };
+  const hideGameLoading = gameHost => {
+    const loading = gameHost?.querySelector('.bt-game-loading');
+    if (loading) loading.hidden = true;
+  };
   const closeGameHost = () => {
     const gameHost = $('bt-game-host');
     if (gameHost) {
@@ -224,6 +242,7 @@
       if (state.snapshot) postToGameFrame(existingFrame, 'GC_SNAPSHOT', state.snapshot);
       return;
     }
+    ensureGameLoading(gameHost);
     const launchUrl = new URL(game.path, window.location.href);
     const params = new URLSearchParams(window.location.search);
     launchUrl.searchParams.set('host', 'game_center');
@@ -528,6 +547,12 @@
       const gameIframe = document.querySelector('.bt-game-frame');
       if (gameIframe?.contentWindow && e.source !== gameIframe.contentWindow) return;
       const gameId = gameIframe?.dataset?.gameId || state.activeGameId || '';
+      if (d.type === 'GC_GAME_SETUP_READY') {
+        if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        hideGameLoading($('bt-game-host'));
+        send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
+        return;
+      }
       if (d.type === 'GC_GAME_VISIBLE') {
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
