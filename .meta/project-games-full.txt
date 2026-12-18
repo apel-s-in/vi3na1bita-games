@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-18 14:37:24 UTC
+Сгенерировано: 2026-12-18 16:34:48 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -783,7 +783,7 @@ try {
   <meta name="theme-color" content="#07091a">
   <title>Башня · Game Center</title>
   <meta name="description" content="Музыкальный игровой центр Витрина Разбита">
-  <link rel="stylesheet" href="./styles.css?rev=20261218-loading-chat-push-2">
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body data-mode="play">
   <main class="bt-app" id="app">
@@ -844,7 +844,7 @@ try {
     </section>
   </main>
 
-  <script src="./src/app.js?rev=20261218-loading-chat-push-2" defer></script>
+  <script src="./src/app.js?rev=20261218-recovery-1" defer></script>
 </body>
 </html>
 
@@ -978,13 +978,13 @@ Important:
       <div class="bt-friends-host"></div>
     `;
     try {
-      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.30', document.baseURI).href;
+      const moduleUrl = new URL('./common/friends-embed.js?v=9.6.29', document.baseURI).href;
       const module = await import(moduleUrl);
       state.friendsEmbed?.destroy?.();
       state.friendsEmbed = await module.mountCanonicalFriends({
         root: panel.querySelector('.bt-friends-host'),
         identity: state.snapshot?.friend || {},
-        build: '9.6.30',
+        build: '9.6.29',
         onGameInvite: ({ friendId, gameId }) => {
           closePanel();
           const url = new URL(window.location.href);
@@ -1107,6 +1107,7 @@ Important:
       if (state.snapshot) postToGameFrame(existingFrame, 'GC_SNAPSHOT', state.snapshot);
       return;
     }
+    ensureGameLoading(gameHost);
     const launchUrl = new URL(game.path, window.location.href);
     const params = new URLSearchParams(window.location.search);
     launchUrl.searchParams.set('host', 'game_center');
@@ -1420,6 +1421,7 @@ Important:
       }
       if (d.type === 'GC_GAME_VISIBLE') {
         if (!gameIframe?.contentWindow || e.source !== gameIframe.contentWindow || d.bridgeId !== state.bridgeId) return;
+        hideGameLoading($('bt-game-host'));
         send('GC_GAME_VISIBLE', {capabilityToken:getGameCapability(gameId)});
         return;
       }
@@ -1596,13 +1598,10 @@ to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
 .bt-game-icon{width:50px;height:50px;border-radius:16px;font-size:26px}
 }
 .bt-game-host{position:absolute;inset:0;z-index:35;display:flex;flex-direction:column;background:#03040c}
+.bt-game-loading{position:absolute;inset:0;z-index:3;display:grid;place-content:center;justify-items:center;gap:12px;background:#000;color:#fff}.bt-game-loading[hidden]{display:none}.bt-game-loading-heart{font-size:72px;line-height:1;color:#ff315c;animation:btHeartPulse 1.1s ease-in-out infinite;filter:drop-shadow(0 0 18px #ff315c88)}.bt-game-loading-text{font-size:14px;color:#d6d9ef;letter-spacing:.04em}@keyframes btHeartPulse{0%,100%{transform:scale(.91);opacity:.85}50%{transform:scale(1.08);opacity:1}}
+.bt-game-loading{position:absolute;inset:0;z-index:3;display:grid;place-content:center;justify-items:center;gap:12px;background:#000;color:#fff}.bt-game-loading[hidden]{display:none}.bt-game-loading-heart{font-size:72px;line-height:1;color:#ff315c;animation:btHeartPulse 1.1s ease-in-out infinite;filter:drop-shadow(0 0 18px #ff315c88)}.bt-game-loading-text{font-size:14px;color:#d6d9ef;letter-spacing:.04em}@keyframes btHeartPulse{0%,100%{transform:scale(.91);opacity:.85}50%{transform:scale(1.08);opacity:1}}
 .bt-game-host[hidden]{display:none}
 .bt-game-frame{display:block;width:100%;flex:1;min-height:0;border:0;background:#03040c}
-.bt-game-loading{position:absolute;inset:0;z-index:2;display:grid;place-items:center;align-content:center;gap:12px;background:#000;color:#fff;}
-.bt-game-loading[hidden]{display:none;}
-.bt-game-loading-heart{display:block;color:#ff2f5d;font-size:72px;line-height:1;transform-origin:center;animation:bt-game-heart-pulse 1.15s ease-in-out infinite;filter:drop-shadow(0 0 18px rgba(255,47,93,.55));}
-.bt-game-loading-text{font-size:14px;letter-spacing:.04em;color:#cfd3ee;}
-@keyframes bt-game-heart-pulse{0%,100%{transform:scale(.9);opacity:.82}50%{transform:scale(1.08);opacity:1}}
 @media(prefers-reduced-motion:reduce){
 .bt-toast:not([hidden]),.bt-topbar,.bt-nav{transition:none;animation:none}
 }
