@@ -904,11 +904,11 @@ const actions = {
     };
     overlay.querySelector('[data-friends-close]')?.addEventListener('click', close);
     try {
-      const module = await import('/Games/common/friends-embed.js?v=9.6.44');
+      const module = await import('/Games/common/friends-embed.js?v=9.6.45');
       overlay._friendsEmbed = await module.mountCanonicalFriends({
         root: overlay.querySelector('.wh-friends-embed-host'),
         identity: state.snapshot?.friend || state.friendIdentity || {},
-        build: '9.6.44',
+        build: '9.6.45',
         onGameInvite: async ({ friendId, gameId }) => {
           if (gameId && gameId !== GAME_ID) return;
           const result = await requestFriendsRpc('createPrivateGameInvite',[{friendId,gameId:GAME_ID}]);
