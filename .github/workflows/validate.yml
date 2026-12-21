@@ -39,6 +39,11 @@ jobs:
             exit 2
           fi
 
+          if grep -qE '^[[:space:]]*(import|export)[[:space:]({]' src/app.js; then
+            echo "src/app.js must be a classic script: ES module syntax found (War Hearts build uploaded instead of Tower)"
+            exit 2
+          fi
+
           grep -q "window.__GC_CAPABILITY_TOKEN" src/app.js
           grep -q "getGameCapability(gameId)" src/app.js
           grep -q "ranked_match_prepare" common/network-bridge.js

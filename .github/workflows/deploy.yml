@@ -30,6 +30,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Preflight Game Center contract
+        run: |
+          # Не даём выложить в S3 чужой app.js (например, ES-модуль War Hearts вместо классической «Башни»).
+          if grep -qE '^[[:space:]]*(import|export)[[:space:]({]' src/app.js; then
+            echo "Game Center src/app.js contains ES module syntax (War Hearts build) — deploy blocked."
+            exit 2
+          fi
+          grep -q "window.__GC_CAPABILITY_TOKEN" src/app.js
+          grep -q "getGameCapability(gameId)" src/app.js
+
       - name: Incremental deploy public files
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY_ID }}
