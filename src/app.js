@@ -123,10 +123,11 @@
         build: '9.6.53',
         onGameInvite: ({ friendId, gameId }) => {
           closePanel();
-          const url = new URL(window.location.href);
-          url.searchParams.set('inviteFriend', friendId);
-          window.history.replaceState(null, '', url.toString());
-          openGame(gameId || 'war_hearts');
+          // Намерение пригласить передаём напрямую в запуск игры и НЕ оставляем в адресе башни:
+          // иначе после одного приглашения обычный вход «Арена турниров → игра» снова
+          // открывал сценарий приглашения вместо выбора режима.
+          pendingLaunchIntent = null;
+          openGame(gameId || 'war_hearts', { inviteFriend: friendId });
         }
       });
     } catch (error) {
@@ -215,9 +216,31 @@
     }
     fitWorld();
   };
-  const openGame = gameId => {
+  // Намерение запуска (ссылка/приглашение) действует РОВНО один раз.
+  let pendingLaunchIntent = null;
+  const takeLaunchIntent = explicit => {
+    if (explicit && typeof explicit === 'object') return explicit;
+    if (pendingLaunchIntent) { const value = pendingLaunchIntent; pendingLaunchIntent = null; return value; }
+    const params = new URLSearchParams(window.location.search);
+    if (!['join', 'privateInvite', 'inviteFriend'].some(key => params.get(key))) return null;
+    const intent = {
+      join: params.get('join') || '',
+      privateInvite: params.get('privateInvite') || '',
+      inviteRole: params.get('inviteRole') || '',
+      inviteFriend: params.get('inviteFriend') || ''
+    };
+    pendingLaunchIntent = intent;
+    try {
+      const url = new URL(window.location.href);
+      ['join', 'privateInvite', 'inviteRole', 'inviteFriend', 'gcGame', 'game'].forEach(key => url.searchParams.delete(key));
+      window.history.replaceState(null, '', url.toString());
+    } catch {}
+    return intent;
+  };
+  const openGame = (gameId, launchIntent) => {
     const game = GAME_REGISTRY[gameId];
     if (!game) return;
+    const intent = takeLaunchIntent(launchIntent);
     const scene = $('scene');
     if (!scene) return;
     const panel = $('bt-panel');
@@ -234,7 +257,13 @@
     gameHost.dataset.gameId = game.id;
     gameHost.hidden = false;
     // Если iframe этой игры уже жив — не пересоздаём.
-    const existingFrame = gameHost.querySelector(`.bt-game-frame[data-game-id="${game.id}"]`);
+    let existingFrame = gameHost.querySelector(`.bt-game-frame[data-game-id="${game.id}"]`);
+    if (existingFrame && intent) {
+      // Новый сценарий запуска (например, приглашение из «Друзей») — пересоздаём iframe,
+      // чтобы игра получила параметры приглашения.
+      existingFrame.remove();
+      existingFrame = null;
+    }
     if (existingFrame) {
       ensureGameLoading(gameHost);
       showToast(`Возвращаем ${game.title}`);
@@ -246,13 +275,12 @@
     }
     ensureGameLoading(gameHost);
     const launchUrl = new URL(game.path, window.location.href);
-    const params = new URLSearchParams(window.location.search);
     launchUrl.searchParams.set('host', 'game_center');
-    if (params.get('join')) {
-      launchUrl.searchParams.set('join', params.get('join'));
+    if (intent?.join) {
+      launchUrl.searchParams.set('join', intent.join);
     }
-    if (params.get('privateInvite')) { launchUrl.searchParams.set('privateInvite', params.get('privateInvite')); launchUrl.searchParams.set('inviteRole', params.get('inviteRole') || 'guest'); }
-    if (params.get('inviteFriend')) { launchUrl.searchParams.set('inviteFriend', params.get('inviteFriend')); }
+    if (intent?.privateInvite) { launchUrl.searchParams.set('privateInvite', intent.privateInvite); launchUrl.searchParams.set('inviteRole', intent.inviteRole || 'guest'); }
+    if (intent?.inviteFriend) { launchUrl.searchParams.set('inviteFriend', intent.inviteFriend); }
     const safeLaunchUrl = launchUrl.toString().replace(/"/g, '&quot;');
     const safeTitle = game.title.replace(/"/g, '&quot;');
     const safeGameId = game.id.replace(/"/g, '&quot;');
@@ -636,8 +664,9 @@
     bindScrollProxy();
     const launchParams = new URLSearchParams(window.location.search);
     if (launchParams.get('gcGame') === 'war_hearts' || launchParams.get('game') === 'war_hearts') {
-      if (launchParams.get('join') || launchParams.get('inviteFriend') || launchParams.get('privateInvite')) {
-        setTimeout(() => openGame('war_hearts'), 120);
+      const intent = takeLaunchIntent();
+      if (intent) {
+        setTimeout(() => openGame('war_hearts', intent), 120);
       }
     }
     let resizeTimer = 0;
