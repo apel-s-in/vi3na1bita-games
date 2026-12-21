@@ -63,7 +63,7 @@ vi3na1bita-games/
 ├── README.md
 └── styles.css
 
-Сгенерировано: 2026-12-21 17:30:18 UTC
+Сгенерировано: 2026-12-21 17:30:37 UTC
 
 //=================================================
 // FILE: /.github/workflows/deploy.yml
@@ -98,6 +98,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Preflight Game Center contract
+        run: |
+          # Не даём выложить в S3 чужой app.js (например, ES-модуль War Hearts вместо классической «Башни»).
+          if grep -qE '^[[:space:]]*(import|export)[[:space:]({]' src/app.js; then
+            echo "Game Center src/app.js contains ES module syntax (War Hearts build) — deploy blocked."
+            exit 2
+          fi
+          grep -q "window.__GC_CAPABILITY_TOKEN" src/app.js
+          grep -q "getGameCapability(gameId)" src/app.js
 
       - name: Incremental deploy public files
         env:
@@ -1663,6 +1673,11 @@ jobs:
 
           if grep -REn "playerCore.*(play|pause|stop|seek|next|prev|setVolume|setMuted)" src common; then
             echo "Game Center attempts to control music playback"
+            exit 2
+          fi
+
+          if grep -qE '^[[:space:]]*(import|export)[[:space:]({]' src/app.js; then
+            echo "src/app.js must be a classic script: ES module syntax found (War Hearts build uploaded instead of Tower)"
             exit 2
           fi
 
